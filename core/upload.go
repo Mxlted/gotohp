@@ -656,6 +656,8 @@ type uploadReceipt struct {
 
 func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts UploadOptions, workerID int, reporter UploadReporter) (uploadReceipt, error) {
 	fileName := filepath.Base(filePath)
+	// Unreadable metadata only costs the recording date. Hashing reports real read errors.
+	video, _ := ReadVideoMetadata(filePath)
 
 	// Stage 1: Hashing
 	reporter.ThreadStatus(ThreadStatus{
@@ -757,13 +759,8 @@ func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts Uploa
 		Message:  "Committing upload...",
 	})
 
-	uploadTimestamp := fileInfo.ModTime().Unix()
-	if opts.SetDateFromFilename {
-		if t, ok := parseTimestampFromFilename(filePath); ok {
-			uploadTimestamp = t.Unix()
-		}
-	}
-	mediaKey, err := api.CommitUpload(commitToken, fileName, sha1Hash, uploadTimestamp)
+	uploadDate, _ := opts.mediaDate(filePath, fileInfo.ModTime(), video)
+	mediaKey, err := api.CommitUpload(commitToken, fileName, sha1Hash, uploadDate.Unix())
 	if err != nil {
 		return uploadReceipt{}, fmt.Errorf("error committing file: %w", err)
 	}

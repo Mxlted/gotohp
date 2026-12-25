@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -300,6 +301,19 @@ func isMP4Container(boxType [4]byte) bool {
 }
 
 func readQuickTimeContentIdentifier(reader io.ReaderAt, meta mp4Box) (string, bool, error) {
+	identifier, found, err := readQuickTimeValue(reader, meta, "com.apple.quicktime.content.identifier")
+	if err != nil || !found {
+		return "", found, err
+	}
+	identifier = strings.Trim(identifier, "\x00 \t\r\n")
+	if !isCanonicalUUID(identifier) {
+		return "", false, fmt.Errorf("QuickTime content identifier is not a canonical UUID")
+	}
+	return identifier, true, nil
+}
+
+// readQuickTimeValue looks up one named entry in a QuickTime metadata box.
+func readQuickTimeValue(reader io.ReaderAt, meta mp4Box, name string) (string, bool, error) {
 	childrenStart, err := quickTimeMetaChildrenStart(reader, meta)
 	if err != nil {
 		return "", false, err
@@ -325,26 +339,11 @@ func readQuickTimeContentIdentifier(reader io.ReaderAt, meta mp4Box) (string, bo
 	if err != nil {
 		return "", false, err
 	}
-	contentIndex := 0
-	for index, key := range keys {
-		if key == "com.apple.quicktime.content.identifier" {
-			contentIndex = index + 1
-			break
-		}
-	}
-	if contentIndex == 0 {
+	index := slices.Index(keys, name)
+	if index < 0 {
 		return "", false, nil
 	}
-
-	identifier, found, err := readQuickTimeItemValue(reader, *itemListBox, uint32(contentIndex))
-	if err != nil || !found {
-		return "", found, err
-	}
-	identifier = strings.Trim(identifier, "\x00 \t\r\n")
-	if !isCanonicalUUID(identifier) {
-		return "", false, fmt.Errorf("QuickTime content identifier is not a canonical UUID")
-	}
-	return identifier, true, nil
+	return readQuickTimeItemValue(reader, *itemListBox, uint32(index+1))
 }
 
 func readDirectMP4Boxes(reader io.ReaderAt, start, end int64) ([]mp4Box, error) {
