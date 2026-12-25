@@ -200,6 +200,23 @@ func readFourCC(reader io.ReaderAt, box mp4Box, offset int64) string {
 	return string(code[:])
 }
 
+// videosWithCameraData finds the single videos that carry sensor tracks.
+func videosWithCameraData(items []UploadWorkItem, cancelled func() bool) []string {
+	var paths []string
+	for _, item := range items {
+		if cancelled != nil && cancelled() {
+			return nil
+		}
+		if item.Single == nil {
+			continue
+		}
+		if video, err := ReadVideoMetadata(item.Single.Path); err == nil && len(video.CameraData) > 0 {
+			paths = append(paths, item.Single.Path)
+		}
+	}
+	return paths
+}
+
 // MediaDateSource names where the date sent with a file came from.
 type MediaDateSource string
 

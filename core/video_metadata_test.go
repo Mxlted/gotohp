@@ -260,3 +260,38 @@ func TestIncompleteVideoStaysLocal(t *testing.T) {
 		})
 	}
 }
+
+func TestStorageSaverWarnsAboutCameraData(t *testing.T) {
+	dir := t.TempDir()
+	media, index := xtraClip(movieHeader(time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC), time.Minute))
+	write := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := write("CAM_0001_D.MP4", append(media, index...))
+	second := write("CAM_0002_D.MP4", append(media, index...))
+	write("IMG_0421.MOV", appleMovie("2026-01-15T09:00:00-0500", movieHeader(time.Time{}, 0)))
+	write("photo.jpg", []byte("pixels"))
+
+	for _, saver := range []bool{false, true} {
+		items, warnings, err := PlanUpload([]string{dir}, UploadOptions{Api: ApiOptions{Saver: saver}}, nil)
+		if err != nil || len(items) != 4 {
+			t.Fatalf("saver %t: plan = %+v, %v", saver, items, err)
+		}
+		if !saver {
+			if len(warnings) != 0 {
+				t.Fatalf("original quality produced warnings: %+v", warnings)
+			}
+			continue
+		}
+		if len(warnings) != 1 || warnings[0].Code != "storage-saver-camera-data" || !reflect.DeepEqual(warnings[0].Paths, []string{first, second}) {
+			t.Fatalf("storage saver warnings = %+v", warnings)
+		}
+		if IsSkippedPreflightWarning(warnings[0].Code) {
+			t.Fatal("the warning must not remove the videos from the upload")
+		}
+	}
+}

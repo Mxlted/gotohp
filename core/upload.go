@@ -530,10 +530,20 @@ func planUpload(paths []string, opts UploadOptions, cancelled func() bool, hold 
 		Cancelled:            cancelled,
 		HoldAmbiguous:        hold,
 	}, nil)
+	warnings = append(scanWarnings, warnings...)
+	if opts.Api.Saver {
+		if paths := videosWithCameraData(items, cancelled); len(paths) > 0 {
+			warnings = append(warnings, PreflightWarning{
+				Paths:   paths,
+				Code:    "storage-saver-camera-data",
+				Message: "Storage Saver resizes videos above 1080p and can drop the camera data in these files. Turn it off to upload the originals.",
+			})
+		}
+	}
 	if cancelled != nil && cancelled() {
 		return nil, nil, context.Canceled
 	}
-	return items, append(scanWarnings, warnings...), nil
+	return items, warnings, nil
 }
 
 func filterGooglePhotosFilesWithCancel(paths []string, opts UploadOptions, cancelled func() bool) ([]string, []PreflightWarning, error) {
