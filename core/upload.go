@@ -656,8 +656,11 @@ type uploadReceipt struct {
 
 func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts UploadOptions, workerID int, reporter UploadReporter) (uploadReceipt, error) {
 	fileName := filepath.Base(filePath)
-	// Unreadable metadata only costs the recording date. Hashing reports real read errors.
-	video, _ := ReadVideoMetadata(filePath)
+	// Other metadata errors only cost the recording date. Hashing reports real read errors.
+	video, err := ReadVideoMetadata(filePath)
+	if errors.Is(err, ErrVideoIncomplete) && !opts.DisableUnsupportedFilesFilter {
+		return uploadReceipt{}, err
+	}
 
 	// Stage 1: Hashing
 	reporter.ThreadStatus(ThreadStatus{

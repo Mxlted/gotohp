@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -212,6 +213,49 @@ func TestUploadedVideoKeepsRecordingDateAndContents(t *testing.T) {
 			}
 			if !bytes.Equal(transport.body, tc.contents) {
 				t.Error("uploaded bytes differ from the local file")
+			}
+		})
+	}
+}
+
+func TestIncompleteVideoStaysLocal(t *testing.T) {
+	media, index := xtraClip(movieHeader(time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC), time.Minute))
+	complete := append(bytes.Clone(media), index...)
+	// Windows reserves the full size before it copies, which leaves zeros at the end.
+	reserved := append(bytes.Clone(media), make([]byte, len(index))...)
+	for _, tc := range []struct {
+		name     string
+		contents []byte
+	}{
+		{"cut inside the recording", complete[:len(media)-40]},
+		{"cut before the index", media},
+		{"cut inside the index", complete[:len(complete)-40]},
+		{"reserved but not written", reserved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "CAM_20260115090000_0001_D.MP4")
+			if err := os.WriteFile(path, tc.contents, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			offline := duplicateTestAPI(func(req *http.Request) (*http.Response, error) {
+				t.Errorf("incomplete video reached %s", req.URL)
+				return nil, http.ErrAbortHandler
+			})
+			item := UploadWorkItem{Kind: UploadWorkSingle, Single: &SingleMedia{Path: path}}
+			result := NewUploadManager(nil, nil).processWorkItem(t.Context(), offline, item, UploadOptions{DeleteFromHost: true}, 0)
+			if !result.IsError || !errors.Is(result.Error, ErrVideoIncomplete) {
+				t.Fatalf("result = %+v", result)
+			}
+			if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, tc.contents) {
+				t.Fatalf("local copy changed: %v", err)
+			}
+
+			// Turning the file filter off still sends anything as it is.
+			transport := &commitTransport{}
+			result = NewUploadManager(nil, nil).processWorkItem(t.Context(), duplicateTestAPI(transport.RoundTrip), item,
+				UploadOptions{ForceUpload: true, DisableUnsupportedFilesFilter: true}, 0)
+			if result.IsError || !bytes.Equal(transport.body, tc.contents) {
+				t.Fatalf("unfiltered result = %+v", result)
 			}
 		})
 	}
