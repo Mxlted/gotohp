@@ -44,7 +44,8 @@ concurrency:
 jobs:
   build-macos:
     name: Build macOS
-    runs-on: macos-latest
+    # Apple silicon runners were too busy to take two of the last three releases.
+    runs-on: macos-26-intel
     if: >
       (github.event_name == 'workflow_dispatch' && (inputs.os == 'macos' || inputs.os == 'all')) ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
@@ -244,7 +245,13 @@ jobs:
           sudo apt-get install -y build-essential gcc pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Install nfpm
-        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.44.1
+        # The Go module proxy sometimes drops this download.
+        run: |
+          for attempt in 1 2 3; do
+            go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.44.1 && exit 0
+            sleep 15
+          done
+          exit 1
 
       - name: Install Wails3
         run: go install -v github.com/wailsapp/wails/v3/cmd/wails3@${{ env.WAILS_VERSION }}
