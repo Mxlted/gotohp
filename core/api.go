@@ -125,6 +125,10 @@ func newAPIFromCredential(credentials string, proxy string) (*Api, error) {
 	return api, nil
 }
 
+// A token is replaced this long before it expires. The commit after an upload
+// that took hours must not fail because this computer's clock runs a little late.
+const tokenRefreshMargin = 5 * time.Minute
+
 func (a *Api) BearerToken() (string, error) {
 	expiryStr := a.authResponseCache["Expiry"]
 	expiry, err := strconv.ParseInt(expiryStr, 10, 64)
@@ -132,12 +136,13 @@ func (a *Api) BearerToken() (string, error) {
 		return "", fmt.Errorf("invalid expiry time: %w", err)
 	}
 
-	if expiry <= time.Now().Unix() {
+	if now := time.Now(); expiry <= now.Add(tokenRefreshMargin).Unix() {
 		resp, err := a.getAuthToken()
-		if err != nil {
+		if err == nil {
+			a.authResponseCache = resp
+		} else if expiry <= now.Unix() {
 			return "", fmt.Errorf("failed to get auth token: %w", err)
 		}
-		a.authResponseCache = resp
 	}
 
 	if token, ok := a.authResponseCache["Auth"]; ok && token != "" {
