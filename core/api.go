@@ -5,10 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -206,7 +204,7 @@ func (a *Api) getAuthToken() (map[string]string, error) {
 	// Check for errors
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := ReadResponseBody(resp)
-		return make(map[string]string), fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &replyError{status: resp.StatusCode, body: string(body)}
 	}
 
 	// Parse the response body
@@ -242,8 +240,25 @@ func (a *Api) getAuthToken() (map[string]string, error) {
 	return parsedAuthResponse, nil
 }
 
-// Obtain a file upload token from the Google Photos API.
-func (a *Api) GetUploadToken(shaHashB64 string, fileSize int64) (string, error) {
+// GetUploadToken opens an upload session. Brief failures are retried, because
+// hashing a large file again would take minutes.
+func (a *Api) GetUploadToken(ctx context.Context, shaHashB64 string, fileSize int64) (string, error) {
+	retryConfig := DefaultRetryConfig()
+	for attempt := 0; ; attempt++ {
+		token, err := a.requestUploadToken(ctx, shaHashB64, fileSize)
+		var reply *replyError
+		if err == nil || attempt == retryConfig.MaxRetries || (errors.As(err, &reply) && !reply.temporary()) {
+			return token, err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(CalculateBackoff(attempt, retryConfig)):
+		}
+	}
+}
+
+func (a *Api) requestUploadToken(ctx context.Context, shaHashB64 string, fileSize int64) (string, error) {
 	// Create the protobuf message
 	protoBody := generated.GetUploadToken{
 		F1:            2,
@@ -273,11 +288,11 @@ func (a *Api) GetUploadToken(shaHashB64 string, fileSize int64) (string, error) 
 		"User-Agent":              a.userAgent,
 		"Authorization":           "Bearer " + bearerToken,
 		"X-Goog-Hash":             "sha1=" + shaHashB64,
-		"X-Upload-Content-Length": strconv.Itoa(int(fileSize)),
+		"X-Upload-Content-Length": strconv.FormatInt(fileSize, 10),
 	}
 
 	// Create the request
-	req, err := http.NewRequest(
+	req, err := http.NewRequestWithContext(ctx,
 		"POST",
 		"https://photos.googleapis.com/data/upload/uploadmedia/interactive",
 		bytes.NewReader(serializedData),
@@ -301,7 +316,7 @@ func (a *Api) GetUploadToken(shaHashB64 string, fileSize int64) (string, error) 
 	// Check for errors
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := ReadResponseBody(resp)
-		return "", fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+		return "", &replyError{status: resp.StatusCode, body: string(body)}
 	}
 
 	// Get the upload token from headers
@@ -403,127 +418,6 @@ func (a *Api) findRemoteMediaByHash(ctx context.Context, shaHash []byte) (string
 	mediaKey := pbResp.GetMediaKey()
 
 	return mediaKey, nil
-}
-
-// UploadProgressCallback is called with progress updates during file upload
-// attempt is 1-based (1 = first attempt, 2 = first retry, etc.)
-type UploadProgressCallback func(bytesUploaded, bytesTotal int64, attempt int)
-
-func (a *Api) UploadFile(ctx context.Context, filePath string, uploadToken string) (ScottyFinalizeToken, error) {
-	return a.UploadFileWithProgress(ctx, filePath, uploadToken, nil)
-}
-
-func (a *Api) UploadFileWithProgress(ctx context.Context, filePath string, uploadToken string, onProgress UploadProgressCallback) (ScottyFinalizeToken, error) {
-	// Get file size first (needed for progress tracking)
-	fileInfo, err := os.Stat(filePath)
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("error getting file info: %w", err)
-	}
-	fileSize := fileInfo.Size()
-
-	uploadURL := "https://photos.googleapis.com/data/upload/uploadmedia/interactive?upload_id=" + uploadToken
-	retryConfig := DefaultRetryConfig()
-
-	var lastErr error
-	for attempt := 0; attempt <= retryConfig.MaxRetries; attempt++ {
-		attemptNum := attempt + 1 // 1-based for display
-
-		// Check context before each attempt
-		if ctx.Err() != nil {
-			return ScottyFinalizeToken{}, ctx.Err()
-		}
-
-		// Wait before retry (skip on first attempt)
-		if attempt > 0 {
-			delay := CalculateBackoff(attempt-1, retryConfig)
-			select {
-			case <-ctx.Done():
-				return ScottyFinalizeToken{}, ctx.Err()
-			case <-time.After(delay):
-			}
-		}
-
-		// Signal start of this attempt (resets progress on retry)
-		if onProgress != nil {
-			onProgress(0, fileSize, attemptNum)
-		}
-
-		// Open file fresh for each attempt - this is the key to not loading into memory
-		file, err := os.Open(filePath)
-		if err != nil {
-			return ScottyFinalizeToken{}, fmt.Errorf("error opening file: %w", err)
-		}
-
-		// Wrap file in progress reader if callback provided
-		var reader io.Reader = file
-		if onProgress != nil {
-			reader = NewProgressReader(file, fileSize, func(bytesRead, total int64) {
-				onProgress(bytesRead, total, attemptNum)
-			})
-		}
-
-		result, err := a.doUploadRequest(ctx, uploadURL, reader)
-		closeErr := file.Close() // Close file after request completes (success or fail)
-		if err == nil && closeErr != nil {
-			return ScottyFinalizeToken{}, fmt.Errorf("error closing file: %w", closeErr)
-		}
-
-		if err == nil {
-			return result, nil
-		}
-
-		lastErr = err
-
-		// Don't retry on context cancellation
-		if ctx.Err() != nil {
-			return ScottyFinalizeToken{}, ctx.Err()
-		}
-	}
-
-	return ScottyFinalizeToken{}, fmt.Errorf("upload failed after %d attempts: %w", retryConfig.MaxRetries+1, lastErr)
-}
-
-// doUploadRequest performs a single upload attempt
-func (a *Api) doUploadRequest(ctx context.Context, uploadURL string, reader io.Reader) (ScottyFinalizeToken, error) {
-	req, err := http.NewRequestWithContext(ctx, "PUT", uploadURL, reader)
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("error creating request: %w", err)
-	}
-
-	// Use chunked transfer encoding (don't set ContentLength)
-	req.ContentLength = -1
-
-	bearerToken, err := a.BearerToken()
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("failed to get bearer token: %w", err)
-	}
-
-	req.Header.Set("Accept-Encoding", "gzip")
-	req.Header.Set("Accept-Language", a.language)
-	req.Header.Set("User-Agent", a.userAgent)
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
-
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("request failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// Check for non-success status codes (includes retryable 5xx/429 and non-retryable 4xx)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := ReadResponseBody(resp)
-		return ScottyFinalizeToken{}, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
-	}
-
-	bodyBytes, err := ReadResponseBody(resp)
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("failed to read response body: %w", err)
-	}
-	token, err := ParseScottyFinalizeToken(bodyBytes)
-	if err != nil {
-		return ScottyFinalizeToken{}, fmt.Errorf("invalid upload finalize response: %w", err)
-	}
-	return token, nil
 }
 
 // CommitUpload commits the upload to Google Photos

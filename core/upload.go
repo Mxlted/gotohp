@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -731,11 +730,6 @@ func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts Uploa
 		BytesTotal:    fileSize,
 	})
 
-	token, err := api.GetUploadToken(base64.StdEncoding.EncodeToString(sha1Hash), fileSize)
-	if err != nil {
-		return uploadReceipt{}, fmt.Errorf("error uploading file: %w", err)
-	}
-
 	// Create progress callback for upload
 	progressCallback := func(bytesUploaded, bytesTotal int64, attempt int) {
 		message := "Uploading..."
@@ -754,7 +748,7 @@ func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts Uploa
 		})
 	}
 
-	finalizeToken, err := api.UploadFileWithProgress(ctx, filePath, token, progressCallback)
+	finalizeToken, err := uploadMedia(ctx, api, filePath, sha1Hash, fileSize, progressCallback)
 	if err != nil {
 		return uploadReceipt{}, fmt.Errorf("error uploading file: %w", err)
 	}
