@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "0.14.0",
-		"product_version": "0.14.0"
+		"file_version": "0.11.2",
+		"product_version": "0.11.2"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "0.14.0",
-			"ProductVersion": "0.14.0",
+			"FileVersion": "0.11.2",
+			"ProductVersion": "0.11.2",
 			"CompanyName": "Mxlted",
 			"FileDescription": "Google Photos uploader with desktop review and offline previews",
 			"LegalCopyright": "Copyright (c) 2024 xob0t and contributors",
