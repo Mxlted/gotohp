@@ -239,3 +239,29 @@ func (o UploadOptions) mediaDate(path string, modified time.Time, video VideoMet
 	}
 	return modified, DateFromModified
 }
+
+// VideoUpload is what a dry run reports about one video.
+type VideoUpload struct {
+	Date       time.Time       `json:"date"`
+	DateSource MediaDateSource `json:"dateSource"`
+	Encoder    string          `json:"encoder,omitempty"`
+	CameraData []string        `json:"cameraData,omitempty"`
+}
+
+// DescribeVideo reports the date and camera details that go up with a video. It
+// returns nil for files other than MP4 and QuickTime videos.
+func DescribeVideo(path string, opts UploadOptions) (*VideoUpload, error) {
+	if !isMP4Family(path) {
+		return nil, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	video, err := ReadVideoMetadata(path)
+	if err != nil {
+		return nil, err
+	}
+	date, source := opts.mediaDate(path, info.ModTime(), video)
+	return &VideoUpload{Date: date.UTC(), DateSource: source, Encoder: video.Encoder, CameraData: video.CameraData}, nil
+}

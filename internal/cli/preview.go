@@ -11,6 +11,7 @@ import (
 type previewItem struct {
 	Kind  core.UploadWorkKind `json:"kind"`
 	Paths []string            `json:"paths"`
+	Video *core.VideoUpload   `json:"video,omitempty"`
 }
 
 type uploadPreview struct {
@@ -34,7 +35,16 @@ func writeUploadPreview(cmd *cobra.Command, paths []string, opts core.UploadOpti
 		Warnings: []uploadWarning{},
 	}
 	for _, item := range items {
-		preview.Items = append(preview.Items, previewItem{Kind: item.Kind, Paths: item.Paths()})
+		if err := cmd.Context().Err(); err != nil {
+			return err
+		}
+		entry := previewItem{Kind: item.Kind, Paths: item.Paths()}
+		if item.Single != nil {
+			if entry.Video, err = core.DescribeVideo(item.Single.Path, opts); err != nil {
+				preview.Warnings = append(preview.Warnings, uploadWarning{Paths: entry.Paths, Code: "video-unreadable", Message: err.Error()})
+			}
+		}
+		preview.Items = append(preview.Items, entry)
 	}
 	for _, warning := range warnings {
 		entry := uploadWarning{Paths: warning.Paths, Code: warning.Code, Message: warning.Message}

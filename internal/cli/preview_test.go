@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"app/core"
 )
@@ -70,5 +72,51 @@ func TestDryRunReportsSkippedLivePhotoAndKeepsEmptyQueue(t *testing.T) {
 	}
 	if _, err := os.Stat(config); !os.IsNotExist(err) {
 		t.Fatalf("dry run created config: %v", err)
+	}
+}
+
+func TestDryRunDescribesVideos(t *testing.T) {
+	dir := t.TempDir()
+	box := func(kind string, payload ...byte) []byte {
+		return append(append(binary.BigEndian.AppendUint32(nil, uint32(len(payload)+8)), kind...), payload...)
+	}
+	recorded := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	header := binary.BigEndian.AppendUint32(make([]byte, 4), uint32(recorded.Unix()+2082844800))
+	complete := append(box("ftyp", []byte("isom")...), box("moov", box("mvhd", append(header, make([]byte, 92)...)...)...)...)
+	modified := recorded.Add(20 * time.Minute)
+	write := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	clip := write("CAM_20260115090000_0001_D.MP4", complete)
+	partial := write("partial.mp4", box("ftyp", []byte("isom")...))
+	photo := write("photo.jpg", []byte("pixels"))
+
+	root := newRootCommand(Info{ExecutableName: "gotohp-cli"})
+	var output bytes.Buffer
+	root.SetOut(&output)
+	root.SetArgs([]string{"upload", "--dry-run", dir})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var actual uploadPreview
+	if err := json.Unmarshal(output.Bytes(), &actual); err != nil {
+		t.Fatal(err)
+	}
+	want := uploadPreview{DryRun: true, Planned: 3, Items: []previewItem{
+		{Kind: core.UploadWorkSingle, Paths: []string{clip}, Video: &core.VideoUpload{Date: recorded, DateSource: core.DateFromRecording}},
+		{Kind: core.UploadWorkSingle, Paths: []string{partial}},
+		{Kind: core.UploadWorkSingle, Paths: []string{photo}},
+	}, Skipped: []uploadWarning{}, Warnings: []uploadWarning{
+		{Paths: []string{partial}, Code: "video-unreadable", Message: core.ErrVideoIncomplete.Error()},
+	}}
+	if !reflect.DeepEqual(actual, want) {
+		t.Fatalf("preview = %+v, want %+v", actual, want)
 	}
 }
