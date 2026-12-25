@@ -22,10 +22,25 @@ type uploadStartMsg struct {
 }
 
 type fileProgressMsg struct {
-	workerID int
-	status   string
-	fileName string
-	message  string
+	workerID   int
+	status     string
+	fileName   string
+	message    string
+	bytesDone  int64
+	bytesTotal int64
+	attempt    int
+}
+
+func (msg fileProgressMsg) line() string {
+	line := fmt.Sprintf("[%d] %s: %s", msg.workerID, msg.status, msg.fileName)
+	if msg.bytesTotal <= 0 {
+		return line
+	}
+	line += fmt.Sprintf(" (%d%%", msg.bytesDone*100/msg.bytesTotal)
+	if msg.attempt > 1 {
+		line += fmt.Sprintf(", retry %d", msg.attempt-1)
+	}
+	return line + ")"
 }
 
 type fileCompleteMsg struct {
@@ -148,7 +163,7 @@ func (m uploadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case fileProgressMsg:
-		m.workers[msg.workerID] = fmt.Sprintf("[%d] %s: %s", msg.workerID, msg.status, msg.fileName)
+		m.workers[msg.workerID] = msg.line()
 		if msg.fileName != "" {
 			m.currentFiles[msg.workerID] = msg.fileName
 		}
@@ -333,10 +348,13 @@ func (r teaReporter) Warning(warning core.PreflightWarning) {
 
 func (r teaReporter) ThreadStatus(status core.ThreadStatus) {
 	r.p.Send(fileProgressMsg{
-		workerID: status.WorkerID,
-		status:   status.Status,
-		fileName: status.FileName,
-		message:  status.Message,
+		workerID:   status.WorkerID,
+		status:     status.Status,
+		fileName:   status.FileName,
+		message:    status.Message,
+		bytesDone:  status.BytesUploaded,
+		bytesTotal: status.BytesTotal,
+		attempt:    status.Attempt,
 	})
 }
 

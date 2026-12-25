@@ -140,7 +140,7 @@ type ThreadStatus struct {
 	FilePath      string `json:"FilePath"`
 	FileName      string `json:"FileName"`
 	Message       string `json:"Message"`
-	BytesUploaded int64  `json:"BytesUploaded"`
+	BytesUploaded int64  `json:"BytesUploaded"` // Bytes read so far while hashing
 	BytesTotal    int64  `json:"BytesTotal"`
 	Attempt       int    `json:"Attempt"` // Current attempt number (1-based), 0 if not applicable
 }
@@ -672,15 +672,23 @@ func uploadSingleFile(ctx context.Context, api *Api, filePath string, opts Uploa
 	}
 
 	// Stage 1: Hashing
-	reporter.ThreadStatus(ThreadStatus{
+	hashing := ThreadStatus{
 		WorkerID: workerID,
 		Status:   "hashing",
 		FilePath: filePath,
 		FileName: fileName,
 		Message:  "Hashing...",
-	})
+	}
+	reporter.ThreadStatus(hashing)
 
-	sha1Hash, fileInfo, err := fileSHA1(ctx, filePath)
+	hashingSince := time.Now()
+	sha1Hash, fileInfo, err := fileSHA1WithProgress(ctx, filePath, func(bytesRead, totalBytes int64) {
+		// Most files are done before a progress bar would help.
+		if time.Since(hashingSince) >= time.Second {
+			hashing.BytesUploaded, hashing.BytesTotal = bytesRead, totalBytes
+			reporter.ThreadStatus(hashing)
+		}
+	})
 	if err != nil {
 		return uploadReceipt{}, fmt.Errorf("error calculating file hash: %w", err)
 	}

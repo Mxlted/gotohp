@@ -465,6 +465,10 @@ export class ThreadStatus {
     "FilePath": string;
     "FileName": string;
     "Message": string;
+
+    /**
+     * Bytes read so far while hashing
+     */
     "BytesUploaded": number;
     "BytesTotal": number;
 

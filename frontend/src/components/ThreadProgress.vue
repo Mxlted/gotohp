@@ -13,7 +13,7 @@ const status = computed(() => {
   if (props.thread.Status === 'uploading' && props.thread.Attempt > 1) return 'Retry ' + (props.thread.Attempt - 1)
   return labels[props.thread.Status] || props.thread.Status
 })
-const percent = computed(() => props.thread.Status === 'uploading' && props.thread.BytesTotal > 0
+const percent = computed(() => ['hashing', 'uploading'].includes(props.thread.Status) && props.thread.BytesTotal > 0
   ? Math.round(props.thread.BytesUploaded / props.thread.BytesTotal * 100) : null)
 </script>
 

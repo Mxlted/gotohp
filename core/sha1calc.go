@@ -43,6 +43,10 @@ func CalculateSHA1(ctx context.Context, filePath string) ([]byte, error) {
 
 // fileSHA1 returns the identity of the opened file along with the hash of its contents.
 func fileSHA1(ctx context.Context, filePath string) ([]byte, os.FileInfo, error) {
+	return fileSHA1WithProgress(ctx, filePath, nil)
+}
+
+func fileSHA1WithProgress(ctx context.Context, filePath string, onProgress func(bytesRead, totalBytes int64)) ([]byte, os.FileInfo, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error opening file: %w", err)
@@ -53,7 +57,7 @@ func fileSHA1(ctx context.Context, filePath string) ([]byte, os.FileInfo, error)
 		return nil, nil, err
 	}
 
-	hash, err := readerSHA1(ctx, file)
+	hash, err := readerSHA1(ctx, NewProgressReader(file, info.Size(), onProgress))
 	if err != nil {
 		return nil, nil, fmt.Errorf("error calculating hash: %w", err)
 	}

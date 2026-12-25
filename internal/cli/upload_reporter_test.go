@@ -148,3 +148,23 @@ func TestTeaReporterPreservesAlbumEvents(t *testing.T) {
 		})
 	}
 }
+
+func TestTeaReporterShowsProgressWithinAFile(t *testing.T) {
+	const size = 17_185_282_011
+	model := runReporterProgram(t, func(r teaReporter) {
+		r.UploadStart(core.UploadBatchStart{Total: 4})
+		r.ThreadStatus(core.ThreadStatus{WorkerID: 0, Status: "hashing", FileName: "a.mp4", BytesUploaded: size / 2, BytesTotal: size})
+		r.ThreadStatus(core.ThreadStatus{WorkerID: 1, Status: "uploading", FileName: "b.mp4", BytesUploaded: size, BytesTotal: size, Attempt: 1})
+		r.ThreadStatus(core.ThreadStatus{WorkerID: 2, Status: "uploading", FileName: "c.mp4", BytesUploaded: size / 4, BytesTotal: size, Attempt: 3})
+		r.ThreadStatus(core.ThreadStatus{WorkerID: 3, Status: "finalizing", FileName: "d.mp4"})
+	})
+	want := map[int]string{
+		0: "[0] hashing: a.mp4 (49%)",
+		1: "[1] uploading: b.mp4 (100%)",
+		2: "[2] uploading: c.mp4 (24%, retry 2)",
+		3: "[3] finalizing: d.mp4",
+	}
+	if !reflect.DeepEqual(model.workers, want) {
+		t.Fatalf("workers = %v, want %v", model.workers, want)
+	}
+}
