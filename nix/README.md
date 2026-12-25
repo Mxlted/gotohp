@@ -23,6 +23,8 @@ Install into your profile:
 nix profile install github:Mxlted/gotohp#gotohp github:Mxlted/gotohp#gotohp-cli
 ```
 
+`main` may not build between a dependency update and the next hash refresh (see Maintenance). For a dependable build, pin a release tag with `github:Mxlted/gotohp/<tag>`.
+
 Or on NixOS, add it as a flake input:
 
 ```nix
@@ -45,7 +47,9 @@ For development, `nix develop` provides Go, Node.js and the GTK/WebKit libraries
 
 The package version is read from `build/windows/info.json`, the same file the binary embeds, so it never needs bumping here.
 
-The Go and npm dependency hashes live in `nix/hashes.json`. After changing `go.mod`, `go.sum` or `frontend/package-lock.json`, refresh them:
+When automatic release pull requests are enabled, CI keeps the flake up to date on the release PR. On every push to `main` while a release PR is open, the `nix` job of the `Release Please` workflow (`.github/workflows/release-please.yml`) runs `nix flake update` and `nix/update-hashes.sh` on that commit and builds the flake. If `flake.lock` or `nix/hashes.json` changed, it commits them to the release branch. Pull requests don't need to touch either file.
+
+The Go and npm dependency hashes live in `nix/hashes.json`. To refresh them by hand after changing `go.mod`, `go.sum` or `frontend/package-lock.json`, run:
 
 ```shell
 nix/update-hashes.sh

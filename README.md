@@ -162,12 +162,12 @@ From the CLI, open the same page yourself and run `gotohp-cli creds add "<oauth_
 
 ## Build
 
-Build the CLI from the repository root with Go 1.27. On Windows, run `go build -tags cli -o gotohp-cli.exe .`. On macOS or Linux, run `go build -tags cli -o gotohp-cli .`.
+Build the CLI from the repository root with Go 1.27.4 or later. On Windows, run `go build -tags cli -o gotohp-cli.exe .`. On macOS or Linux, run `go build -tags cli -o gotohp-cli .`.
 
 For the desktop app, install Node.js 24 and the native prerequisites for your platform. Put Go's binary directory on your PATH, then run the following commands from the repository root. [Wails installation guide](https://v3.wails.io/getting-started/installation/)
 
 ```shell
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.21
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 wails3 build
 ```
 

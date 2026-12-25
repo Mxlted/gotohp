@@ -146,9 +146,11 @@ func TestReviewIncludesMP4Companions(t *testing.T) {
 		t.Fatalf("reviewed MP4 pair = %+v", items)
 	}
 
-	// Even the filename override requires a motion timing track.
+	// Even the filename override requires a motion timing track, and says why the
+	// same-named video stayed separate.
 	items, warnings, err = PlanUpload([]string{still, ordinary}, UploadOptions{PairLivePhotos: true, IgnoreAppleMetadata: true}, nil)
-	if err != nil || len(warnings) != 0 || len(items) != 2 || items[0].Single == nil || items[1].Single == nil {
+	if err != nil || len(warnings) != 1 || warnings[0].Code != "missing-still-image-time" || warnings[0].Paths[0] != ordinary ||
+		len(items) != 2 || items[0].Single == nil || items[1].Single == nil {
 		t.Fatalf("filename override = %+v, warnings = %+v, error = %v", items, warnings, err)
 	}
 }

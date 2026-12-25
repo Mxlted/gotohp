@@ -10,9 +10,9 @@ import (
 
 	"app/core"
 
-	"github.com/charmbracelet/bubbles/progress"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/progress"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -123,7 +123,7 @@ type uploadSummary struct {
 
 func initialModel() uploadModel {
 	return uploadModel{
-		progress:     progress.New(progress.WithDefaultGradient()),
+		progress:     progress.New(progress.WithDefaultBlend()),
 		currentFiles: make(map[int]string),
 		workers:      make(map[int]string),
 		results:      []uploadResult{},
@@ -140,7 +140,7 @@ func (m uploadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
-		m.progress.Width = msg.Width - 4
+		m.progress.SetWidth(msg.Width - 4)
 		return m, nil
 
 	case uploadStartMsg:
@@ -208,7 +208,7 @@ func (m uploadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.albumError = msg.error
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			m.quitting = true
 			return m, tea.Quit
@@ -218,9 +218,9 @@ func (m uploadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m uploadModel) View() string {
+func (m uploadModel) View() tea.View {
 	if m.quitting {
-		return ""
+		return tea.NewView("")
 	}
 
 	var b strings.Builder
@@ -234,7 +234,7 @@ func (m uploadModel) View() string {
 		percent := float64(m.completed+m.failed+m.skipped) / float64(m.totalFiles)
 		b.WriteString(m.progress.ViewAs(percent))
 		fmt.Fprintf(&b, "\n%d/%d items", m.completed+m.failed+m.skipped, m.totalFiles)
-		fmt.Fprintf(&b, " (? %d success, ? %d skipped, ? %d failed)\n\n", m.completed, m.skipped, m.failed)
+		fmt.Fprintf(&b, " (✓ %d success, ↷ %d skipped, ✗ %d failed)\n\n", m.completed, m.skipped, m.failed)
 	}
 
 	// Worker status
@@ -265,11 +265,11 @@ func (m uploadModel) View() string {
 		albumStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212"))
 		if m.albumError != "" {
 			errorStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196"))
-			b.WriteString(errorStyle.Render("? Album error: "))
+			b.WriteString(errorStyle.Render("✗ Album error: "))
 			b.WriteString(m.albumError)
 			b.WriteString("\n")
 		} else if m.albumComplete {
-			b.WriteString(albumStyle.Render("? Added to album: "))
+			b.WriteString(albumStyle.Render("✓ Added to album: "))
 			b.WriteString(m.albumName)
 			fmt.Fprintf(&b, " (%d items)\n", m.albumItemsAdded)
 		} else if m.albumTotalItems > 0 {
@@ -281,7 +281,7 @@ func (m uploadModel) View() string {
 
 	b.WriteString("\n\nPress Ctrl+C to cancel\n")
 
-	return b.String()
+	return tea.NewView(b.String())
 }
 
 // parseLogLevel converts a string log level to slog.Level
