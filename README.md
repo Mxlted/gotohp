@@ -27,6 +27,8 @@ With **Force Upload** off (the default), gotohp calculates a SHA-1 hash of each 
 
 If Google rate-limits a duplicate check (HTTP 429), gotohp pauses Photos service requests across the batch. It waits for Google's requested delay, or one minute if Google gives no delay. If three retries still hit the limit, the file appears under **Failed** and stays on your computer for a later retry. For other duplicate-check errors on ordinary files, gotohp records a warning and proceeds with the upload.
 
+If the connection drops during a transfer, gotohp asks Google Photos how much of the file arrived and sends the rest. If Google can't continue it, the file starts over. A file fails after five minutes without a connection or any progress. Keep gotohp open until the batch ends: after you cancel or close it, an unfinished file starts again from the beginning.
+
 If Google returns the same media ID for two ordinary transfers in one batch, **Warnings** lists both paths. A single upload receipt confirms the library item’s ID without saying whether Google created it or reused it.
 
 Under **Settings → After upload → Verified local files**, choose **Move to dated folder** to move originals after Google Photos confirms an upload or an exact match. Turn on **Recursive Directory Upload** to include subfolders. For example, selecting `Completed\Google Photos` moves `Photos from 2009\IMG_1234.jpg` to `Completed\Uploaded-2026-11-24-003727.756\Photos from 2009\IMG_1234.jpg`. Files picked individually use their containing folder as the destination parent. Use **Choose folder** to select a different parent. Each batch creates a fresh folder, and files with colliding names receive a numbered suffix. **Show details** lists the moved paths.
@@ -42,6 +44,16 @@ To preselect pairs across the batch, open **Folder priority**, use the arrows to
 To recover skips from an earlier session, use **Copy as JSON** in its upload results. In the new window, click **Paste skipped files** in the empty upload queue, then review the destination and start the upload.
 
 The upload panel features Ansel Adams’s 1942 photograph of the Tetons and the Snake River. [National Archives photograph](https://www.archives.gov/research/still-pictures/highlights/the-tetons-snake-river)
+
+## Camera videos
+
+gotohp sends MP4 and MOV files byte for byte. At original quality, everything the camera wrote stays in the uploaded file, including timecode, thumbnails, and sensor tracks. This covers XTRA Muse clips (`CAM_…_D.MP4`), which carry exposure data for every frame.
+
+- **Date:** gotohp sends the time recording started, as stored in the video. The modified time of a clip is when recording stopped, so it only counts if the video holds no date. **Set Upload Date from Filename** takes priority while it is on.
+- **Storage Saver Quality:** leave this off to keep the original. Google resizes videos above 1080p and can drop their sensor tracks. If it is on, **Warnings** lists the clips with camera data before the transfer starts.
+- **Interrupted copies:** a camera writes the index of an MP4 last. If a copy from the camera stopped early, the file appears under **Failed** and stays on your computer. Copy it again, then retry.
+
+gotohp can't add details that the camera left out. XTRA Muse clips hold no GPS position, and they store the camera's name as the encoder instead of as a make and model, so Google Photos may show neither.
 
 ## Features
 
@@ -63,7 +75,7 @@ Use `--dry-run` to preview a folder before signing in.
 gotohp-cli upload /path/to/photos --recursive --dry-run
 ```
 
-The JSON output lists each planned item and its paths. It includes Live Photo pairs, skipped groups, and metadata warnings when pairing is enabled. A dry run reads local media only. Checks for items already in Google Photos take place during an actual upload.
+The JSON output lists each planned item and its paths. For MP4 and MOV files, it shows the date that will be sent, whether that date comes from the recording, the filename, or the modified time, and the camera data found in the file. It includes Live Photo pairs, skipped groups, and metadata warnings when pairing is enabled. A dry run reads local media only. Checks for items already in Google Photos take place during an actual upload.
 
 ```shell
 gotohp-cli upload /path/to/photos --recursive --threads 5
